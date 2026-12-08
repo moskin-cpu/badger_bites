@@ -33,6 +33,39 @@ test("choose today instead of snapshot creation date, then nearest available fut
   assert.equal(run('initialMenuDate(["2026-10-27","2026-10-28"], "2026-11-03")'), "2026-10-28");
 });
 
+test("Carson's shows its scheduled pizza as menu rows and ranks both macaroni and cheese pizzas as favorites", () => {
+  const instance = app();
+  const pizza = (name, protein) => ({ name, protein, section:"Capital City Pizza", allergens:["dairy"], traits:["vegetarian"] });
+  const slice = pizza("Pizza Slice Macaroni & Cheese (Veg)", 20);
+  const thinCrust = pizza("Thin Crust Tavern Style Mac & Cheese", 10);
+  const cheese = pizza("Cheese Pizza Slice (Veg)", 15);
+  instance.context.carsons = {
+    id:45373, name:"Carson's Market", slug:"carsons-market",
+    menus:{ "2026-12-08":{ lunch:[cheese, slice, thinCrust, { name:"Pesto Pasta" }] } },
+  };
+
+  instance.run(`
+    state.date = "2026-12-08";
+    state.data = { locations:[carsons] };
+    state.expanded = carsons.id;
+    renderPreferences();
+    renderLocations();
+  `);
+
+  const menu = instance.element("#hall-list").innerHTML;
+  assert.match(menu, /class="menu-row"><div><strong>Cheese Pizza Slice/);
+  assert.match(menu, /class="menu-row"><div><strong>Pizza Slice Macaroni &amp; Cheese/);
+  assert.match(menu, /class="menu-row"><div><strong>Thin Crust Tavern Style Mac &amp; Cheese/);
+  assert.doesNotMatch(menu, /Pesto Pasta/);
+  assert.match(instance.element("#liked-dishes").innerHTML, /macaroni and cheese pizza/);
+  assert.deepEqual(Array.from(instance.run("scoreLocation(carsons).scoredItems"), ({ item }) => item.name),
+    [slice.name, thinCrust.name, cheese.name]);
+
+  assert.equal(instance.run('scoreLocation({ ...carsons, slug:"lizs-market" }).safeItems.length'), 0);
+  assert.equal(instance.run('state.preferences.avoids = ["dairy"]; scoreLocation(carsons).safeItems.length'), 0);
+  assert.equal(instance.run('state.meal = "dinner"; scoreLocation(carsons).items.length'), 0);
+});
+
 test("old snapshots select today and show a stale data notice", async () => {
   const today = new Date().toLocaleDateString("en-CA", { timeZone:"America/Chicago" });
   const instance = app(async () => ({ ok:true, json:async () => ({

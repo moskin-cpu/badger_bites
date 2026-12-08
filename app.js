@@ -29,10 +29,11 @@ const RESIDENCE_HALLS = [
   { name:"Waters", latitude:43.07694917047651, longitude:-89.40694288799442 },
   { name:"Witte", latitude:43.07159091764505, longitude:-89.3969440656365 },
 ];
+const MAC_AND_CHEESE_PIZZA = "macaroni and cheese pizza";
 const DEFAULT_PREFERENCES = {
   loves:["spicy", "protein", "comfort"],
   cuisines:["Mexican", "Chinese", "Japanese", "Indian", "American"],
-  avoidCuisines:["Italian", "Mediterranean"], likedDishes:["sushi", "steak", "pork"], dislikedDishes:["spaghetti and meatballs", "salad"], avoids:[], diet:"none", residenceHall:"",
+  avoidCuisines:["Italian", "Mediterranean"], likedDishes:["sushi", "steak", "pork", MAC_AND_CHEESE_PIZZA], dislikedDishes:["spaghetti and meatballs", "salad"], avoids:[], diet:"none", residenceHall:"",
 };
 const CUISINE_PATTERNS = {
   Italian:/pizza|pasta|pesto|lasagna|ravioli|cavatappi|marinara|parmesan|alfredo|italian/i,
@@ -41,7 +42,7 @@ const CUISINE_PATTERNS = {
   Chinese:/chinese|stir.?fry|fried rice|lo mein|chow mein|kung pao|mapo|dumpling|wonton|szechuan|sesame chicken/i,
   Japanese:/japanese|teriyaki|ramen|sushi|udon|soba|tempura|katsu|miso|yakisoba/i,
   Indian:/tandoori|curry|masala|biryani|naan|indian/i,
-  Mediterranean:/mediterranean|falafel|hummus|gyro|pita|tzatziki/i,
+  Mediterranean:/mediterranean|falafel|hummus|gyro|\bpitas?\b|tzatziki/i,
   American:/burger|sandwich|mac|fries|barbecue|bbq|chili dog|american/i,
 };
 
@@ -55,6 +56,17 @@ const escapeHtml = (value) => String(value ?? "").replace(/[&<>'"]/g, (char) => 
 const titleCase = (value) => value === "none" ? "No restriction" : value.charAt(0).toUpperCase() + value.slice(1);
 
 function itemText(item) { return `${item.name} ${item.description || ""} ${item.section || ""}`; }
+function isPizza(item) {
+  return /\bpizza\b/i.test(item.name) ||
+    (/\bpizza\b/i.test(item.section || "") && /\b(?:thin crust|tavern style)\b/i.test(item.name));
+}
+function matchesLikedDish(item, dish) {
+  const favorite = dish.toLowerCase();
+  if (favorite === MAC_AND_CHEESE_PIZZA) {
+    return isPizza(item) && /\b(?:macaroni|mac)\s*(?:and|&)\s*cheese\b/i.test(item.name);
+  }
+  return item.name.toLowerCase().includes(favorite);
+}
 function degreesToRadians(value) { return value * Math.PI / 180; }
 function distanceMiles(origin, destination) {
   const latitudeDelta = degreesToRadians(destination.latitude - origin.latitude);
@@ -86,14 +98,16 @@ function scoreLocation(location) {
   const safeItems = items.filter((item) => {
     if (preferences.diet !== "none" && !(item.traits || []).includes(preferences.diet)) return false;
     if ((item.allergens || []).some((allergen) => preferences.avoids.includes(allergen))) return false;
-    if (preferences.avoidCuisines.some((cuisine) => CUISINE_PATTERNS[cuisine]?.test(itemText(item)))) return false;
+    const carsonsPizza = location.slug === "carsons-market" && isPizza(item);
+    if (preferences.avoidCuisines.some((cuisine) =>
+      !(carsonsPizza && cuisine === "Italian") && CUISINE_PATTERNS[cuisine]?.test(itemText(item)))) return false;
     return !preferences.dislikedDishes.some((dish) => item.name.toLowerCase().includes(dish.toLowerCase()));
   });
   const scoredItems = safeItems.map((item) => {
     const text = itemText(item);
     const lovePoints = preferences.loves.reduce((sum, love) => sum + (loveMatch(item, love) ? 1 : 0), 0);
     const cuisinePoints = preferences.cuisines.reduce((sum, cuisine) => sum + (CUISINE_PATTERNS[cuisine]?.test(text) ? 2 : 0), 0);
-    const dishPoints = preferences.likedDishes.reduce((sum, dish) => sum + (item.name.toLowerCase().includes(dish.toLowerCase()) ? 4 : 0), 0);
+    const dishPoints = preferences.likedDishes.reduce((sum, dish) => sum + (matchesLikedDish(item, dish) ? 4 : 0), 0);
     return { item, points:lovePoints + cuisinePoints + dishPoints };
   }).sort((a, b) => b.points - a.points || (b.item.protein || 0) - (a.item.protein || 0));
   const residenceHall = RESIDENCE_HALLS.find((hall) => hall.name === preferences.residenceHall);
